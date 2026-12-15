@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- NanoKVM logs in again on firmware with multi-user accounts, which sends the login token only as the `nano-kvm-token` cookie
+
 ## 1.1.0
 
 ### Changed
