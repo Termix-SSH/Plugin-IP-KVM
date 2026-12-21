@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+### Added
+
+- GPIO tab and a GPIO menu in the screen toolbar for PiKVM and GL.iNet Comet, laid out like the GPIO menu in PiKVM's own web UI. Switch the ports of a multiport KVM switch (4, 8 or more ports) with the active port lit, press buttons, flip relays and watch LEDs. The menu is named after the title set on the KVM, like KVM Switcher
+- GPIO permission, given to admins, to see and use the GPIO menu
+
 ## 1.1.0
 
 ### Changed
