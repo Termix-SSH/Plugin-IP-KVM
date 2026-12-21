@@ -192,6 +192,35 @@ async function screen(
     ca: target.ca,
     pin: target.options.pin,
   });
+  // Listen before waiting for the video. kvmd only starts the streamer once
+  // the socket is up, so the socket opens long before the first frame: an
+  // "open" missed here left every key and click queued and never sent.
+  let open = false;
+  let ready = false;
+  let failure: string | null = null;
+  const queue: Buffer[] = [];
+  const write = (frame: Buffer) => {
+    if (open) socket.send(frame);
+    else if (queue.length < 200) queue.push(frame);
+  };
+  const lost = (reason: string) => {
+    open = false;
+    if (ready) handlers.onClose(reason);
+    else failure ??= reason;
+  };
+  socket.on("open", (() => {
+    open = true;
+    for (const frame of queue.splice(0)) socket.send(frame);
+  }) as never);
+  socket.on("close", (() => lost("The KVM closed the connection")) as never);
+  socket.on("error", (() => lost("The KVM connection failed")) as never);
+  const closeSocket = () => {
+    try {
+      socket.close();
+    } catch {
+      // already closed
+    }
+  };
   let stream: { close: () => void };
   try {
     stream =
@@ -206,27 +235,15 @@ async function screen(
             handlers.onClose,
           );
   } catch (error) {
-    try {
-      socket.close();
-    } catch {
-      // already closed
-    }
+    closeSocket();
     throw error;
   }
-  let open = false;
-  const queue: Buffer[] = [];
-  const write = (frame: Buffer) => {
-    if (open) socket.send(frame);
-    else if (queue.length < 200) queue.push(frame);
-  };
-  socket.on("open", (() => {
-    open = true;
-    for (const frame of queue.splice(0)) socket.send(frame);
-  }) as never);
-  socket.on("close", (() =>
-    handlers.onClose("The KVM closed the connection")) as never);
-  socket.on("error", (() =>
-    handlers.onClose("The KVM connection failed")) as never);
+  if (failure) {
+    stream.close();
+    closeSocket();
+    throw new DriverError(failure);
+  }
+  ready = true;
   return {
     input(event) {
       switch (event.t) {
@@ -252,12 +269,9 @@ async function screen(
       }
     },
     close() {
+      ready = false;
       stream.close();
-      try {
-        socket.close();
-      } catch {
-        // already closed
-      }
+      closeSocket();
     },
   };
 }
