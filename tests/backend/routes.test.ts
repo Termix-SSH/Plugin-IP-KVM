@@ -13,6 +13,7 @@ import type { PluginManifest } from "@termix-ssh/plugin-sdk/manifest";
 import manifestJson from "../../manifest.json";
 import { activate } from "../../src/backend/index.js";
 import { fakeFetch, json, status } from "./fake-fetch.js";
+import { switcherGpio } from "./gpio-fixture.js";
 
 // Video streams skip ctx.fetch; send them to the same fake device here.
 vi.mock("../../src/backend/pinned.js", async (original) => ({
@@ -55,6 +56,12 @@ const router = fakeFetch((url, init) => {
     case "/api/msd/set_params":
     case "/api/msd/set_connected":
       return json({ result: {} });
+    case "/api/gpio":
+      return json({ ok: true, result: switcherGpio(1) });
+    case "/api/gpio/pulse":
+    case "/api/gpio/switch":
+      powerCalls.push(`${url.pathname}${url.search}`);
+      return json({ ok: true, result: {} });
     case "/streamer/stream":
       return new Response(
         Buffer.concat([
@@ -131,6 +138,7 @@ const ALL = [
   "ip-kvm.power",
   "ip-kvm.console",
   "ip-kvm.media",
+  "ip-kvm.gpio",
   "ip-kvm.manage",
 ];
 
@@ -345,6 +353,73 @@ describe("actions", () => {
   });
 });
 
+describe("gpio", () => {
+  it("reads the GPIO menu and presses a KVM switch port", async () => {
+    const id = await addDevice();
+    const read = await request("GET", `/devices/${id}/gpio`);
+    expect(read.status).toBe(200);
+    const gpio = (read.body as any).gpio;
+    expect(gpio.title[0].text).toBe("KVM Switcher");
+    expect(gpio.inputs.ez_led1).toEqual({ online: true, state: true });
+    expect(
+      (
+        await request("POST", `/devices/${id}/gpio/pulse`, {
+          channel: "ez_btn3",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await request("POST", `/devices/${id}/gpio/switch`, {
+          channel: "relay",
+          state: true,
+        })
+      ).status,
+    ).toBe(200);
+    expect(powerCalls).toEqual([
+      "/api/gpio/pulse?channel=ez_btn3&delay=0&wait=1",
+      "/api/gpio/switch?channel=relay&state=1&wait=1",
+    ]);
+  });
+
+  it("rejects bad channels and states before reaching the KVM", async () => {
+    const id = await addDevice();
+    const post = async (path: string, body: unknown) =>
+      (await request("POST", `/devices/${id}/gpio/${path}`, body)).status;
+    expect(await post("pulse", { channel: "a&state=1" })).toBe(400);
+    expect(await post("pulse", {})).toBe(400);
+    expect(await post("switch", { channel: "relay", state: "yes" })).toBe(400);
+    expect(powerCalls).toEqual([]);
+  });
+
+  it("answers 502 with the reason when the KVM refuses", async () => {
+    const id = await addDevice();
+    refuse = true;
+    const read = await request("GET", `/devices/${id}/gpio`);
+    expect(read.status).toBe(502);
+    expect((read.body as any).error).toMatch(/refused the login/);
+  });
+
+  it("refuses GPIO on a KVM type without it", async () => {
+    const id = await addDevice({
+      name: "jet",
+      driver: "jetkvm",
+      credentials: {},
+    });
+    expect((await request("GET", `/devices/${id}/gpio`)).status).toBe(400);
+  });
+
+  it("follows the linked host and needs edit access to act", async () => {
+    const id = await addDevice({ hostId: 5 });
+    access = false;
+    expect((await request("GET", `/devices/${id}/gpio`)).status).toBe(404);
+    expect(
+      (await request("POST", `/devices/${id}/gpio/pulse`, { channel: "x" }))
+        .status,
+    ).toBe(403);
+  });
+});
+
 describe("host links", () => {
   it("hides a KVM when the linked host is not allowed", async () => {
     const id = await addDevice({ hostId: 5 });
@@ -376,5 +451,18 @@ describe("permissions", () => {
     await setup(["ip-kvm.view"]);
     expect((await request("GET", "/devices")).status).toBe(200);
     expect((await request("POST", "/devices", input)).status).toBe(403);
+  });
+
+  it("needs the gpio permission for GPIO", async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    db.close();
+    await setup(ALL.filter((name) => name !== "ip-kvm.gpio"));
+    const id = await addDevice();
+    expect((await request("GET", `/devices/${id}/gpio`)).status).toBe(403);
+    expect(
+      (await request("POST", `/devices/${id}/gpio/pulse`, { channel: "a" }))
+        .status,
+    ).toBe(403);
+    expect(powerCalls).toEqual([]);
   });
 });

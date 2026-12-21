@@ -1,4 +1,10 @@
-import type { MediaState, PowerAction, Reading } from "../../shared/types.js";
+import type {
+  GpioState,
+  MediaState,
+  PowerAction,
+  Reading,
+} from "../../shared/types.js";
+import { parseGpio } from "./gpio.js";
 import { baseUrl, describeStatus, json, send, socketUrl } from "./http.js";
 import { firstFrame, openMjpeg } from "./mjpeg.js";
 import {
@@ -256,6 +262,47 @@ async function screen(
   };
 }
 
+// A pulse waits for the button to be let go, which can take a few seconds.
+const GPIO_TIMEOUT_MS = 30_000;
+
+async function gpioRead(target: Target, io: DriverIo): Promise<GpioState> {
+  return parseGpio(await call(target, io, "/api/gpio"));
+}
+
+/** kvmd says why it refused a GPIO action in result.error_msg. */
+async function kvmdError(response: Response): Promise<string | undefined> {
+  try {
+    const message = str(obj(obj(await response.json()).result).error_msg);
+    return message ? message.slice(0, 300) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function gpioAction(target: Target, io: DriverIo, path: string) {
+  const response = await send(target, io, `${baseUrl(target)}${path}`, {
+    method: "POST",
+    headers: headers(target),
+    timeoutMs: GPIO_TIMEOUT_MS,
+  });
+  if (response.ok) {
+    await response.body?.cancel().catch(() => {});
+    return;
+  }
+  if (response.status === 409) {
+    throw new DriverError(
+      "The GPIO channel is busy. Try again in a moment.",
+      409,
+    );
+  }
+  const detail =
+    response.status === 400 ? await kvmdError(response) : undefined;
+  throw new DriverError(
+    detail ?? describeStatus(response.status),
+    response.status,
+  );
+}
+
 async function mediaList(target: Target, io: DriverIo): Promise<MediaState> {
   const msd = await call(target, io, "/api/msd");
   if (msd.enabled === false) {
@@ -293,6 +340,7 @@ const pikvmDriver: Driver = {
       media: true,
       paste: true,
       snapshot: true,
+      gpio: true,
     },
     powerActions: ["on", "graceful-shutdown", "off", "reset"],
   },
@@ -341,6 +389,24 @@ const pikvmDriver: Driver = {
         io,
         `/api/msd/write_remote?url=${encodeURIComponent(url)}&image=${encodeURIComponent(name)}`,
         { method: "POST", timeoutMs: 10 * 60_000, lenient: true },
+      );
+    },
+  },
+  gpio: {
+    read: gpioRead,
+    async switch(target, io, channel, state) {
+      await gpioAction(
+        target,
+        io,
+        `/api/gpio/switch?channel=${encodeURIComponent(channel)}&state=${state ? 1 : 0}&wait=1`,
+      );
+    },
+    async pulse(target, io, channel) {
+      // delay=0 uses the delay set for the channel on the KVM
+      await gpioAction(
+        target,
+        io,
+        `/api/gpio/pulse?channel=${encodeURIComponent(channel)}&delay=0&wait=1`,
       );
     },
   },

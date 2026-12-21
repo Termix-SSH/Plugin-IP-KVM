@@ -30,6 +30,7 @@ Read the [docs](https://docs.termix.site/plugins/ip-kvm) to set it up and use it
 - Screen, keyboard and mouse in the browser, through the Termix server
 - Power on, shut down, power off and reset
 - Mount ISO images as a CD or USB drive
+- PiKVM GPIO menu: switch the ports of a multiport KVM switch, relays and LEDs
 - Ctrl+Alt+Del and other shortcuts, paste text and screenshots
 - Wake-on-LAN, offline alerts and the ip-kvm.power service
 - Link a KVM to a Termix host
