@@ -339,6 +339,37 @@ describe("nanokvm", () => {
     });
   });
 
+  it("takes the token from the cookie when the answer has none", async () => {
+    const fetch = fakeFetch((url, init) => {
+      switch (url.pathname) {
+        case "/api/auth/login":
+          return json(
+            { code: 0, msg: "success", data: null },
+            {
+              "set-cookie":
+                "nano-kvm-token=jwt.cookie; Path=/; Max-Age=2592000; HttpOnly",
+            },
+          );
+        case "/api/vm/info":
+          expect(init.headers?.cookie).toBe("nano-kvm-token=jwt.cookie");
+          return json({ code: 0, data: { application: "2.4.3" } });
+        case "/api/vm/gpio":
+          return json({ code: 0, data: { pwr: true } });
+        default:
+          return status(404);
+      }
+    });
+    const io: DriverIo = {
+      fetch: fetch as never,
+      connect: () => new FakeSocket(),
+    };
+    const reading = await nanokvm.read(
+      target({ address: "10.0.0.64", port: 80 }),
+      io,
+    );
+    expect(reading).toMatchObject({ version: "2.4.3", power: "on" });
+  });
+
   it("says when the login is refused", async () => {
     const io: DriverIo = {
       fetch: fakeFetch(() => json({ code: -2, msg: "bad" })) as never,
