@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- NanoKVM logs in again on firmware with user accounts, which failed with "The KVM refused the login"
 - Typing and clicking on a PiKVM screen reach the machine again. The connection that carries keys and the mouse opened before the video started, and Termix missed that it had, so key presses waited forever while Paste text still worked
 
 ## 1.1.0
