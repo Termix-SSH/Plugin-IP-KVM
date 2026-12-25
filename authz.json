@@ -181,6 +181,47 @@
       },
       "note": "A device follows the host it is linked to"
     },
+    "GET /plugin-api/ip-kvm/devices/:id/gpio": {
+      "access": "user",
+      "resource": {
+        "kind": "host",
+        "min": "connect",
+        "fixture": "ip-kvm.devices"
+      },
+      "params": {
+        "id": "ip-kvm.devices"
+      },
+      "note": "A device follows the host it is linked to",
+      "permission": "ip-kvm.gpio"
+    },
+    "POST /plugin-api/ip-kvm/devices/:id/gpio/pulse": {
+      "access": "user",
+      "resource": {
+        "kind": "host",
+        "min": "connect",
+        "fixture": "ip-kvm.devices"
+      },
+      "params": {
+        "id": "ip-kvm.devices"
+      },
+      "destructive": true,
+      "note": "A device follows the host it is linked to",
+      "permission": "ip-kvm.gpio"
+    },
+    "POST /plugin-api/ip-kvm/devices/:id/gpio/switch": {
+      "access": "user",
+      "resource": {
+        "kind": "host",
+        "min": "connect",
+        "fixture": "ip-kvm.devices"
+      },
+      "params": {
+        "id": "ip-kvm.devices"
+      },
+      "destructive": true,
+      "note": "A device follows the host it is linked to",
+      "permission": "ip-kvm.gpio"
+    },
     "GET /plugin-api/ip-kvm/devices/by-host/:hostId": {
       "access": "user",
       "resource": {

@@ -283,6 +283,80 @@ describe("pikvm", () => {
     expect(socket.closed).toBe(true);
   });
 
+  // On a real PiKVM the socket opens long before the first video frame,
+  // because kvmd starts the streamer for socket clients.
+  function slowVideoIo(onSocket: (socket: FakeSocket) => void): DriverIo {
+    return {
+      ...io,
+      fetch: (async (url: string, init: unknown) => {
+        if (new URL(url).pathname === "/streamer/stream") {
+          await new Promise((done) => setTimeout(done, 30));
+        }
+        return (fetch as unknown as (u: string, i: unknown) => unknown)(
+          url,
+          init,
+        );
+      }) as never,
+      connect: () => {
+        const socket = new FakeSocket();
+        sockets.push(socket);
+        setImmediate(() => onSocket(socket));
+        return socket;
+      },
+    };
+  }
+
+  it("types keys when the socket opens before the video starts", async () => {
+    sockets.length = 0;
+    let openedBeforeVideo = false;
+    const session = await pikvm.screen!(
+      target(),
+      slowVideoIo((socket) => {
+        openedBeforeVideo = true;
+        socket.emit("open");
+      }),
+      { onFrame: () => {}, onClose: () => {} },
+    );
+    expect(openedBeforeVideo).toBe(true);
+    const socket = sockets[0];
+    session.input({ t: "key", code: "KeyH", down: true });
+    session.input({ t: "key", code: "KeyH", down: false });
+    session.input({ t: "key", code: "ShiftLeft", down: true });
+    expect(socket.sent.map((item) => Buffer.from(item as Buffer))).toEqual([
+      Buffer.concat([Buffer.from([1, 1]), Buffer.from("KeyH", "ascii")]),
+      Buffer.concat([Buffer.from([1, 0]), Buffer.from("KeyH", "ascii")]),
+      Buffer.concat([Buffer.from([1, 1]), Buffer.from("ShiftLeft", "ascii")]),
+    ]);
+    session.close();
+  });
+
+  it("fails cleanly when the socket breaks before the video starts", async () => {
+    sockets.length = 0;
+    const closed = vi.fn();
+    await expect(
+      pikvm.screen!(
+        target(),
+        slowVideoIo((socket) => socket.emit("error", new Error("refused"))),
+        { onFrame: () => {}, onClose: closed },
+      ),
+    ).rejects.toThrow(/connection failed/);
+    expect(sockets[0].closed).toBe(true);
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it("reports a socket that drops during a session once", async () => {
+    sockets.length = 0;
+    const closed = vi.fn();
+    const session = await pikvm.screen!(
+      target(),
+      slowVideoIo((socket) => socket.emit("open")),
+      { onFrame: () => {}, onClose: closed },
+    );
+    sockets[0].emit("close");
+    expect(closed).toHaveBeenCalledWith("The KVM closed the connection");
+    session.close();
+  });
+
   it("takes a snapshot from the first frame", async () => {
     expect(Buffer.from(await pikvm.snapshot!(target(), io))).toEqual(JPEG_A);
   });

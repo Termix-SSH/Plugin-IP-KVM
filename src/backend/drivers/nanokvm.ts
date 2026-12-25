@@ -275,6 +275,7 @@ export const nanokvm: Driver = {
       media: true,
       paste: false,
       snapshot: true,
+      gpio: false,
     },
     powerActions: ["on", "graceful-shutdown", "off", "reset"],
   },
