@@ -16,7 +16,7 @@
     "prepare": "husky || true"
   },
   "dependencies": {
-    "lucide-react": "^1.94.0",
+    "lucide-react": "^1.96.0",
     "ws": "^8.23.4"
   },
   "devDependencies": {
